@@ -1,6 +1,7 @@
 /**
  * Unit tests for the description of the writes, src/report.ts
  */
+
 import { describeWrites, formatBytes } from "../src/report.js";
 
 describe("formatBytes", () => {

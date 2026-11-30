@@ -1,4 +1,9 @@
 /**
+ * Describes the writes of a job, formatting the bytes and comparing them with
+ * the daily budget of disk writes of the runners.
+ */
+
+/**
  * The daily budget of disk writes of the runners, in GB, used when none
  * (or an invalid one) is given.
  */

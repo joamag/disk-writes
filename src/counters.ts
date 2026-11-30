@@ -1,3 +1,9 @@
+/**
+ * Reads the write counters of the job: the io.stat of its cgroup v2, with the
+ * bytes still waiting in its memory.stat, or else the whole disks of
+ * /proc/diskstats, with the Dirty and Writeback of /proc/meminfo.
+ */
+
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

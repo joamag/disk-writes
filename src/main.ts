@@ -1,3 +1,9 @@
+/**
+ * The main logic of the action: the main step saves the write counters at the
+ * start of the job, and the post step measures the writes since then and
+ * reports them in a notice and in the job summary.
+ */
+
 import * as core from "@actions/core";
 import { readWritten, type Written } from "./counters.js";
 import { DEFAULT_BUDGET_GB, describeWrites } from "./report.js";
