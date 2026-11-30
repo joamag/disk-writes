@@ -1,0 +1,12 @@
+name: "joamag/disk-writes"
+description: "Reports the disk writes of a job on its runner"
+inputs:
+  budget-gb:
+    description: "Daily budget of disk writes of the runners, in GB, that the writes of the job are compared to"
+    required: false
+    default: "200"
+runs:
+  using: "node24"
+  main: "dist/index.js"
+  post: "dist/index.js"
+  post-if: "always()"
