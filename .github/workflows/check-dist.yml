@@ -59,12 +59,13 @@ jobs:
             ls -la ./
             exit 1
           fi
-          # marks the files the build created as intended for addition, so that
-          # the comparison also detects the ones missing from the commit
+          # marks the files the build created as intended for addition, and
+          # compares against the commit, so that the comparison detects the
+          # files missing from it as well as the ones the build no longer makes
           git add --intent-to-add dist/
-          if [ "$(git diff --ignore-space-at-eol --text dist/ | wc -l)" -gt "0" ]; then
+          if [ "$(git diff --ignore-space-at-eol --text HEAD -- dist/ | wc -l)" -gt "0" ]; then
             echo "Detected uncommitted changes after build. See status below:"
-            git diff --ignore-space-at-eol --text dist/
+            git diff --ignore-space-at-eol --text HEAD -- dist/
             exit 1
           fi
 
