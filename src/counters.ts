@@ -9,10 +9,13 @@ import { join } from "node:path";
 const WHOLE_DISK = /^((s|v|h|xv)d[a-z]+|nvme\d+n\d+|mmcblk\d+)$/;
 
 /**
- * The bytes written so far, and the counter they were read from.
+ * The bytes written so far to each device, the bytes still waiting to be
+ * written (null when they can not be read), and the counter they were read
+ * from.
  */
 export type Written = {
-    bytes: number;
+    devices: Record<string, number>;
+    pending: number | null;
     source: "cgroup" | "diskstats";
 };
 
@@ -45,37 +48,76 @@ export function readCgroup(cgroupPath = "/proc/self/cgroup"): string | null {
 }
 
 /**
- * Reads the largest bytes written among the devices of a cgroup, as the
- * stacked devices (eg: dm-0 on vda) each count the same write.
+ * Reads the bytes written to each device of a cgroup, by its major and
+ * minor numbers (eg: 253:0).
  *
  * @param ioStatPath The path of the io.stat file of the cgroup.
- * @returns The bytes written, or null without an io.stat file.
+ * @returns The bytes written by device, or null without an io.stat file.
  */
-export function readIoStat(ioStatPath: string): number | null {
+export function readIoStat(ioStatPath: string): Record<string, number> | null {
     const text = readText(ioStatPath);
     if (text === null) return null;
-    const written = text
-        .split("\n")
-        .map(line => /\bwbytes=(\d+)/.exec(line))
-        .filter(match => match !== null)
-        .map(match => Number(match[1]));
-    return written.length ? Math.max(...written) : 0;
+    const devices: Record<string, number> = {};
+    for (const line of text.split("\n")) {
+        const match = /^(\S+)\s.*\bwbytes=(\d+)/.exec(line);
+        if (match) devices[match[1]] = Number(match[2]);
+    }
+    return devices;
 }
 
 /**
- * Reads the sectors written to the whole disks of the machine, in bytes.
+ * Reads the dirty bytes of a cgroup, still waiting to be written, leaving
+ * out the ones being written back, as the io.stat of the cgroup already
+ * counts a write once it is sent to the disk.
  *
- * @param diskStatsPath The path of the diskstats file of the machine.
- * @returns The bytes written, or null without a diskstats file.
+ * @param memoryStatPath The path of the memory.stat file of the cgroup.
+ * @returns The bytes waiting to be written, or null without the file.
  */
-export function readDiskStats(diskStatsPath = "/proc/diskstats"): number | null {
-    const text = readText(diskStatsPath);
+export function readMemoryStat(memoryStatPath: string): number | null {
+    const text = readText(memoryStatPath);
     if (text === null) return null;
     return text
         .split("\n")
-        .map(line => line.trim().split(/\s+/))
-        .filter(fields => fields.length > 9 && WHOLE_DISK.test(fields[2]))
-        .reduce((total, fields) => total + Number(fields[9]) * 512, 0);
+        .map(line => /^file_dirty (\d+)$/.exec(line.trim()))
+        .filter(match => match !== null)
+        .reduce((total, match) => total + Number(match[1]), 0);
+}
+
+/**
+ * Reads the sectors written to each whole disk of the machine, in bytes.
+ *
+ * @param diskStatsPath The path of the diskstats file of the machine.
+ * @returns The bytes written by disk, or null without a diskstats file.
+ */
+export function readDiskStats(diskStatsPath = "/proc/diskstats"): Record<string, number> | null {
+    const text = readText(diskStatsPath);
+    if (text === null) return null;
+    const devices: Record<string, number> = {};
+    for (const line of text.split("\n")) {
+        const fields = line.trim().split(/\s+/);
+        if (fields.length > 9 && WHOLE_DISK.test(fields[2])) {
+            devices[fields[2]] = Number(fields[9]) * 512;
+        }
+    }
+    return devices;
+}
+
+/**
+ * Reads the bytes of the machine still waiting to be written, the dirty
+ * ones and the ones being written back, as the diskstats of the machine
+ * only count a write once the disk completes it.
+ *
+ * @param memInfoPath The path of the meminfo file of the machine.
+ * @returns The bytes waiting to be written, or null without the file.
+ */
+export function readMemInfo(memInfoPath = "/proc/meminfo"): number | null {
+    const text = readText(memInfoPath);
+    if (text === null) return null;
+    return text
+        .split("\n")
+        .map(line => /^(Dirty|Writeback):\s+(\d+) kB$/.exec(line.trim()))
+        .filter(match => match !== null)
+        .reduce((total, match) => total + Number(match[2]) * 1024, 0);
 }
 
 /**
@@ -86,19 +128,24 @@ export function readDiskStats(diskStatsPath = "/proc/diskstats"): number | null 
  * @param cgroupPath The path of the cgroup file of the process.
  * @param cgroupRoot The path where the cgroup v2 hierarchy is mounted.
  * @param diskStatsPath The path of the diskstats file of the machine.
+ * @param memInfoPath The path of the meminfo file of the machine.
  * @returns The bytes written and their counter, or null without any.
  */
 export function readWritten(
     cgroupPath = "/proc/self/cgroup",
     cgroupRoot = "/sys/fs/cgroup",
-    diskStatsPath = "/proc/diskstats"
+    diskStatsPath = "/proc/diskstats",
+    memInfoPath = "/proc/meminfo"
 ): Written | null {
     const cgroup = readCgroup(cgroupPath);
     if (cgroup !== null) {
-        const bytes = readIoStat(join(cgroupRoot, cgroup, "io.stat"));
-        if (bytes !== null) return { bytes, source: "cgroup" };
+        const devices = readIoStat(join(cgroupRoot, cgroup, "io.stat"));
+        if (devices !== null) {
+            const pending = readMemoryStat(join(cgroupRoot, cgroup, "memory.stat"));
+            return { devices, pending, source: "cgroup" };
+        }
     }
-    const bytes = readDiskStats(diskStatsPath);
-    if (bytes !== null) return { bytes, source: "diskstats" };
+    const devices = readDiskStats(diskStatsPath);
+    if (devices !== null) return { devices, pending: readMemInfo(memInfoPath), source: "diskstats" };
     return null;
 }

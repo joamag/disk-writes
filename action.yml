@@ -5,9 +5,6 @@ inputs:
     description: "Daily budget of disk writes of the runners, in GB, that the writes of the job are compared to"
     required: false
     default: "200"
-outputs:
-  bytes:
-    description: "Bytes written to the disk of the runner by the job"
 runs:
   using: "node24"
   main: "dist/index.js"

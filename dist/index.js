@@ -29006,19 +29006,11 @@ function getInput(name, options) {
     return val.trim();
 }
 /**
- * Sets the value of an output.
- *
- * @param     name     name of the output to set
- * @param     value    value to store. Non-string values will be converted to a string via JSON.stringify
+ * Writes debug message to user log
+ * @param message debug message
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function setOutput(name, value) {
-    const filePath = process.env['GITHUB_OUTPUT'] || '';
-    if (filePath) {
-        return issueFileCommand('OUTPUT', prepareKeyValueMessage(name, value));
-    }
-    process.stdout.write(os.EOL);
-    issueCommand('set-output', { name }, toCommandValue(value));
+function debug(message) {
+    issueCommand('debug', {}, message);
 }
 /**
  * Adds a notice issue
@@ -29090,38 +29082,78 @@ function readCgroup(cgroupPath = "/proc/self/cgroup") {
     return entry ? entry.slice(3).trim() : null;
 }
 /**
- * Reads the largest bytes written among the devices of a cgroup, as the
- * stacked devices (eg: dm-0 on vda) each count the same write.
+ * Reads the bytes written to each device of a cgroup, by its major and
+ * minor numbers (eg: 253:0).
  *
  * @param ioStatPath The path of the io.stat file of the cgroup.
- * @returns The bytes written, or null without an io.stat file.
+ * @returns The bytes written by device, or null without an io.stat file.
  */
 function readIoStat(ioStatPath) {
     const text = readText(ioStatPath);
     if (text === null)
         return null;
-    const written = text
-        .split("\n")
-        .map(line => /\bwbytes=(\d+)/.exec(line))
-        .filter(match => match !== null)
-        .map(match => Number(match[1]));
-    return written.length ? Math.max(...written) : 0;
+    const devices = {};
+    for (const line of text.split("\n")) {
+        const match = /^(\S+)\s.*\bwbytes=(\d+)/.exec(line);
+        if (match)
+            devices[match[1]] = Number(match[2]);
+    }
+    return devices;
 }
 /**
- * Reads the sectors written to the whole disks of the machine, in bytes.
+ * Reads the dirty bytes of a cgroup, still waiting to be written, leaving
+ * out the ones being written back, as the io.stat of the cgroup already
+ * counts a write once it is sent to the disk.
+ *
+ * @param memoryStatPath The path of the memory.stat file of the cgroup.
+ * @returns The bytes waiting to be written, or null without the file.
+ */
+function readMemoryStat(memoryStatPath) {
+    const text = readText(memoryStatPath);
+    if (text === null)
+        return null;
+    return text
+        .split("\n")
+        .map(line => /^file_dirty (\d+)$/.exec(line.trim()))
+        .filter(match => match !== null)
+        .reduce((total, match) => total + Number(match[1]), 0);
+}
+/**
+ * Reads the sectors written to each whole disk of the machine, in bytes.
  *
  * @param diskStatsPath The path of the diskstats file of the machine.
- * @returns The bytes written, or null without a diskstats file.
+ * @returns The bytes written by disk, or null without a diskstats file.
  */
 function readDiskStats(diskStatsPath = "/proc/diskstats") {
     const text = readText(diskStatsPath);
     if (text === null)
         return null;
+    const devices = {};
+    for (const line of text.split("\n")) {
+        const fields = line.trim().split(/\s+/);
+        if (fields.length > 9 && WHOLE_DISK.test(fields[2])) {
+            devices[fields[2]] = Number(fields[9]) * 512;
+        }
+    }
+    return devices;
+}
+/**
+ * Reads the bytes of the machine still waiting to be written, the dirty
+ * ones and the ones being written back, as the diskstats of the machine
+ * only count a write once the disk completes it.
+ *
+ * @param memInfoPath The path of the meminfo file of the machine.
+ * @returns The bytes waiting to be written, or null without the file.
+ */
+function readMemInfo(memInfoPath = "/proc/meminfo") {
+    const text = readText(memInfoPath);
+    if (text === null)
+        return null;
     return text
         .split("\n")
-        .map(line => line.trim().split(/\s+/))
-        .filter(fields => fields.length > 9 && WHOLE_DISK.test(fields[2]))
-        .reduce((total, fields) => total + Number(fields[9]) * 512, 0);
+        .map(line => /^(Dirty|Writeback):\s+(\d+) kB$/.exec(line.trim()))
+        .filter(match => match !== null)
+        .reduce((total, match) => total + Number(match[2]) * 1024, 0);
 }
 /**
  * Reads the writes of the cgroup of the job (eg: the container of a
@@ -29131,18 +29163,21 @@ function readDiskStats(diskStatsPath = "/proc/diskstats") {
  * @param cgroupPath The path of the cgroup file of the process.
  * @param cgroupRoot The path where the cgroup v2 hierarchy is mounted.
  * @param diskStatsPath The path of the diskstats file of the machine.
+ * @param memInfoPath The path of the meminfo file of the machine.
  * @returns The bytes written and their counter, or null without any.
  */
-function readWritten(cgroupPath = "/proc/self/cgroup", cgroupRoot = "/sys/fs/cgroup", diskStatsPath = "/proc/diskstats") {
+function readWritten(cgroupPath = "/proc/self/cgroup", cgroupRoot = "/sys/fs/cgroup", diskStatsPath = "/proc/diskstats", memInfoPath = "/proc/meminfo") {
     const cgroup = readCgroup(cgroupPath);
     if (cgroup !== null) {
-        const bytes = readIoStat(join(cgroupRoot, cgroup, "io.stat"));
-        if (bytes !== null)
-            return { bytes, source: "cgroup" };
+        const devices = readIoStat(join(cgroupRoot, cgroup, "io.stat"));
+        if (devices !== null) {
+            const pending = readMemoryStat(join(cgroupRoot, cgroup, "memory.stat"));
+            return { devices, pending, source: "cgroup" };
+        }
     }
-    const bytes = readDiskStats(diskStatsPath);
-    if (bytes !== null)
-        return { bytes, source: "diskstats" };
+    const devices = readDiskStats(diskStatsPath);
+    if (devices !== null)
+        return { devices, pending: readMemInfo(memInfoPath), source: "diskstats" };
     return null;
 }
 
@@ -29175,10 +29210,10 @@ function describeWrites(bytes, budgetGb = DEFAULT_BUDGET_GB) {
 }
 
 /**
- * Measures the start of the job, saving the write counter in the state of
+ * Measures the start of the job, saving the write counters in the state of
  * the action, for its post step.
  *
- * @returns The write counter saved, or null when there is none.
+ * @returns The write counters saved, or null when there are none.
  */
 function start() {
     const written = readWritten();
@@ -29190,16 +29225,58 @@ function start() {
     return written;
 }
 /**
- * Shows the writes of the job as a notice of the run, an output of the step
- * and a line of the job summary, keeping going when the summary can not be
- * written.
+ * Reads the write counters saved at the start of the job.
+ *
+ * @returns The write counters saved, or null when they are not valid.
+ */
+function readStart() {
+    try {
+        const before = JSON.parse(getState("written") || "null");
+        return typeof before?.devices === "object" && before.devices !== null ? before : null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Measures what the job wrote between two readings of the same counter,
+ * from the writes of each device (a device not seen at the start having
+ * written all of its counter during the job, and one no longer seen being
+ * left out), plus the bytes still waiting to be written that the job added.
+ *
+ * The cgroup of a job counts the same write once for each of the devices
+ * stacked on each other (eg: dm-0 on vda), so its writes are the ones of
+ * its device that wrote the most, while the whole disks of a machine are
+ * not stacked, so their writes are summed.
+ *
+ * @param before The write counters at the start of the job.
+ * @param after The write counters at the end of the job.
+ * @returns The bytes written by the job and the devices left out.
+ */
+function measureWrites(before, after) {
+    const deltas = [];
+    const backwards = [];
+    for (const [device, bytes] of Object.entries(after.devices)) {
+        const delta = bytes - (before.devices[device] ?? 0);
+        if (delta < 0)
+            backwards.push(device);
+        else
+            deltas.push(delta);
+    }
+    const written = after.source === "cgroup"
+        ? Math.max(0, ...deltas)
+        : deltas.reduce((total, delta) => total + delta, 0);
+    const pending = before.pending !== null && after.pending !== null ? after.pending - before.pending : 0;
+    return { bytes: Math.max(0, written + pending), backwards };
+}
+/**
+ * Shows the writes of the job as a notice of the run and a line of the job
+ * summary, keeping going when the summary can not be written.
  *
  * @param message The description of the writes of the job.
- * @param bytes The bytes written by the job.
  */
-async function publishWrites(message, bytes) {
+async function publishWrites(message) {
     notice(message, { title: "Disk writes" });
-    setOutput("bytes", bytes);
     try {
         await summary.addRaw(`💾 ${message}`, true).write();
     }
@@ -29209,18 +29286,13 @@ async function publishWrites(message, bytes) {
 }
 /**
  * Reports what the job wrote since its start, skipping when the start was
- * not measured or the write counter is no longer the same one.
+ * not measured, the write counter is no longer the same one, or all of its
+ * devices went backwards.
  *
  * @returns The description of the writes of the job, or null when skipped.
  */
 async function finish() {
-    let before;
-    try {
-        before = JSON.parse(getState("written") || "null");
-    }
-    catch {
-        before = null;
-    }
+    const before = readStart();
     if (before === null) {
         console.warn("Skipping the disk writes, the start of the job was not measured");
         return null;
@@ -29230,15 +29302,21 @@ async function finish() {
         console.warn("Skipping the disk writes, the write counter is no longer the same");
         return null;
     }
-    if (after.bytes < before.bytes) {
+    const { bytes, backwards } = measureWrites(before, after);
+    if (backwards.length && backwards.length === Object.keys(after.devices).length) {
         console.warn("Skipping the disk writes, the write counter went backwards (eg: a restart)");
         return null;
     }
+    for (const device of backwards) {
+        console.warn(`Skipping the writes of ${device}, its counter went backwards (eg: a restart)`);
+    }
+    if (before.pending === null || after.pending === null) {
+        debug("Skipping the pending writes, their counter can not be read");
+    }
     console.log(`Measured from ${after.source === "cgroup" ? "the cgroup of the job" : "the whole disks of the machine"}`);
     const budget = Number(getInput("budget-gb"));
-    const bytes = after.bytes - before.bytes;
-    const message = describeWrites(bytes, budget > 0 ? budget : DEFAULT_BUDGET_GB);
-    await publishWrites(message, bytes);
+    const message = describeWrites(bytes, Number.isFinite(budget) && budget > 0 ? budget : DEFAULT_BUDGET_GB);
+    await publishWrites(message);
     return message;
 }
 /**

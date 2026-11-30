@@ -25,8 +25,10 @@ Add it as the first step of the job, the report being written by its post step, 
     budget-gb: 200
 ```
 
-The notice reads like `This job wrote 3.2 GB to the runner's disk (1.6% of the 200 GB/day budget)`, and the bytes written are also set as the `bytes` output of the step.
+The notice reads like `This job wrote 3.2 GB to the runner's disk (1.6% of the 200 GB/day budget)`.
 
-The writes come from the `io.stat` of the cgroup v2 of the job (eg: the Docker container of a self-hosted runner), taking the device with the most bytes written, as the devices stacked on each other (eg: a `dm` device on `vda`, or an `md` mirror on its disks) each count the same write. Without it (eg: cgroup v1, or a virtual machine such as the runners hosted by GitHub), they come from `/proc/diskstats`, summing the whole disks of the machine (without their partitions and the devices stacked on them), which then also counts the writes of everything else running on the machine. On the platforms without either (eg: macOS and Windows) the report is skipped with a warning.
+The writes come from the `io.stat` of the cgroup v2 of the job (eg: the Docker container of a self-hosted runner), taking the device that wrote the most during the job, as the devices stacked on each other (eg: a `dm` device on `vda`, or an `md` mirror on its disks) each count the same write. Without it (eg: cgroup v1, or a virtual machine such as the runners hosted by GitHub), they come from `/proc/diskstats`, summing what the whole disks of the machine wrote during the job (without their partitions and the devices stacked on them), which then also counts the writes of everything else running on the machine. On the platforms without either (eg: macOS and Windows) the report is skipped with a warning.
+
+The writes still waiting in memory at the end of the job, not yet sent to the disk, which reach it shortly after, are counted too, from the dirty bytes of the `memory.stat` of the cgroup (or of `/proc/meminfo` for the whole machine), without forcing them to the disk: the data that the job deleted before it reached the disk is never written, so it is rightly left out of the count.
 
 The report is only informative, so it never fails the job. It does not count the writes of the containers that the job starts apart from its own (eg: the builders of `docker buildx` or the services of the job), nor the writes of memory mapped files that are not yet flushed.

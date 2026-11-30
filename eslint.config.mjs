@@ -79,7 +79,7 @@ export default [
             "prettier/prettier": "error",
             "jest/no-standalone-expect": [
                 "error",
-                { additionalTestBlockFunctions: ["itUnlessRoot", "itOnLinux"] }
+                { additionalTestBlockFunctions: ["itUnlessRoot", "itOnLinux", "itOnCgroupV2"] }
             ]
         }
     }
