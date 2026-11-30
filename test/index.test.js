@@ -276,12 +276,19 @@ test("finish reports what the job wrote since its start", async () => {
         bytes: 4_200_000_000,
         source: "cgroup"
     });
-    const message = await run();
+    const cap = captureConsole();
+    let message;
+    try {
+        message = await run();
+    } finally {
+        cap.restore();
+    }
     assert.equal(
         message,
         "This job wrote 3.2 GB to the runner's disk (1.6% of the 200 GB/day budget)"
     );
     assert.deepEqual(published, [[message, 3_200_000_000]]);
+    assert.deepEqual(cap.captured.log, ["Measured from the cgroup of the job"]);
 });
 
 test("finish compares the writes with the budget given", async () => {
@@ -290,10 +297,16 @@ test("finish compares the writes with the budget given", async () => {
         { bytes: 1e9, source: "diskstats" },
         "50"
     );
-    assert.equal(
-        await run(),
-        "This job wrote 1.0 GB to the runner's disk (2.0% of the 50 GB/day budget)"
-    );
+    const cap = captureConsole();
+    try {
+        assert.equal(
+            await run(),
+            "This job wrote 1.0 GB to the runner's disk (2.0% of the 50 GB/day budget)"
+        );
+    } finally {
+        cap.restore();
+    }
+    assert.deepEqual(cap.captured.log, ["Measured from the whole disks of the machine"]);
 });
 
 test("finish uses the default budget when the one given is not valid", async () => {

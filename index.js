@@ -122,6 +122,9 @@ async function finish(
         console.warn("Skipping the disk writes, the write counter went backwards (eg: a restart)");
         return null;
     }
+    console.log(
+        `Measured from ${after.source === "cgroup" ? "the cgroup of the job" : "the whole disks of the machine"}`
+    );
     const budget = Number(getInput("budget-gb"));
     const bytes = after.bytes - before.bytes;
     const message = describeWrites(bytes, budget > 0 ? budget : DEFAULT_BUDGET_GB);
