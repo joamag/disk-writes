@@ -57,8 +57,6 @@ jobs:
         id: checkout
         uses: actions/checkout@v6
 
-      # the report of the writes is made by the post step of the action, at
-      # the end of the job, after the writes of the steps below
       - name: Test Local Action
         id: test-action
         uses: ./
