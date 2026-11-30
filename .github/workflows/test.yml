@@ -1,0 +1,28 @@
+name: Test Workflow
+on: [push]
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout code from repository
+        uses: actions/checkout@v6
+      - name: Run the action
+        uses: ./
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Print Node.js information
+        run: node --version
+      - name: Install package
+        run: npm install
+      - name: Run unit tests
+        run: npm test
+      - name: Write to the disk
+        if: runner.os == 'Linux'
+        run: dd if=/dev/urandom of=disk-writes.bin bs=1M count=200 conv=fsync && rm disk-writes.bin

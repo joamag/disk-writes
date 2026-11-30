@@ -1,0 +1,22 @@
+{
+    "name": "@joamag/disk-writes",
+    "version": "0.1.0",
+    "description": "Reports the disk writes of a job on its runner",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/joamag/disk-writes.git"
+    },
+    "license": "Apache-2.0",
+    "scripts": {
+        "build": "ncc build index.js -o dist",
+        "watch": "nodemon --ignore /dist/*.js --exec npm run build",
+        "test": "node --test \"test/**/*.test.js\""
+    },
+    "dependencies": {
+        "@actions/core": "^1.11.1"
+    },
+    "devDependencies": {
+        "@vercel/ncc": "^0.38.4",
+        "nodemon": "^3.1.14"
+    }
+}
