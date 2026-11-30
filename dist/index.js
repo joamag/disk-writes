@@ -29048,6 +29048,11 @@ function getState(name) {
 }
 
 /**
+ * Reads the write counters of the job: the io.stat of its cgroup v2, with the
+ * bytes still waiting in its memory.stat, or else the whole disks of
+ * /proc/diskstats, with the Dirty and Writeback of /proc/meminfo.
+ */
+/**
  * The whole disks (eg: sda, vda, nvme0n1 or mmcblk0), leaving out their
  * partitions and the devices stacked on them (eg: dm-0 or md2), which
  * would count the same write once more for each layer.
@@ -29182,6 +29187,10 @@ function readWritten(cgroupPath = "/proc/self/cgroup", cgroupRoot = "/sys/fs/cgr
 }
 
 /**
+ * Describes the writes of a job, formatting the bytes and comparing them with
+ * the daily budget of disk writes of the runners.
+ */
+/**
  * The daily budget of disk writes of the runners, in GB, used when none
  * (or an invalid one) is given.
  */
@@ -29209,6 +29218,11 @@ function describeWrites(bytes, budgetGb = DEFAULT_BUDGET_GB) {
     return `This job wrote ${formatBytes(bytes)} to the runner's disk (${share}% of the ${budgetGb} GB/day budget)`;
 }
 
+/**
+ * The main logic of the action: the main step saves the write counters at the
+ * start of the job, and the post step measures the writes since then and
+ * reports them in a notice and in the job summary.
+ */
 /**
  * Measures the start of the job, saving the write counters in the state of
  * the action, for its post step.

@@ -1,6 +1,7 @@
 /**
  * Unit tests for the reading of the write counters, src/counters.ts
  */
+
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

@@ -4,6 +4,7 @@
  * The core module and the write counters are mocked, so that the actual
  * "@actions/core" module and the counters of this machine are not used.
  */
+
 import { jest } from "@jest/globals";
 import type * as actions from "@actions/core";
 import type { Written } from "../src/counters.js";
