@@ -4,18 +4,16 @@ Simple GitHub action to report the disk writes of a job on its runner.
 
 Measures what the job wrote to the disk of its runner, between the step that uses the action and the end of the job, and shows it as a notice of the run (also listed in the checks of a pull request) and as a line of the job summary, compared with a daily budget of writes, to bring awareness to the wear of the SSDs of self-hosted runners.
 
-## Build
+## Development
+
+The action is written in TypeScript, in `src/`, and bundled with Rollup into `dist/index.js`, the file that the runner runs, which is committed along with the sources.
 
 ```bash
 npm install
-npm run build
+npm run bundle
 ```
 
-## Test
-
-```bash
-npm test
-```
+Run `npm test` for the unit tests in `__tests__/` and their coverage, `npm run lint` for ESLint, and `npm run all` to format, lint, test and bundle in one go. The CI checks that `dist/` matches the sources, so bundle before committing.
 
 ## Usage
 

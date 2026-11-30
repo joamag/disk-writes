@@ -1,0 +1,18 @@
+# See: https://prettier.io/docs/en/configuration
+
+printWidth: 102
+tabWidth: 4
+useTabs: false
+semi: true
+singleQuote: false
+quoteProps: as-needed
+trailingComma: none
+bracketSpacing: true
+arrowParens: avoid
+proseWrap: preserve
+endOfLine: lf
+
+overrides:
+  - files: ["*.yml", "*.yaml", "*.md"]
+    options:
+      tabWidth: 2
