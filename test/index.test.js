@@ -316,7 +316,12 @@ test("finish uses the default budget when the one given is not valid", async () 
             { bytes: 2e9, source: "cgroup" },
             budget
         );
-        assert.match(await run(), /\(1\.0% of the 200 GB\/day budget\)$/);
+        const cap = captureConsole();
+        try {
+            assert.match(await run(), /\(1\.0% of the 200 GB\/day budget\)$/);
+        } finally {
+            cap.restore();
+        }
     }
 });
 
